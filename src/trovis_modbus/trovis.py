@@ -47,6 +47,7 @@ from .data_model import (
     async_read_writing_enabled,
 )
 from .device_info import DeviceInformation
+from .diagnostics import FlowDiagnostics
 from .enums import (
     ControlCircuitRole,
     HeatingCircuitControlMode,
@@ -328,6 +329,7 @@ class Trovis557x:
         )[: control_circuit_count(model)]
 
         self._group = ComponentGroup(unit, self.components)
+        self.flow_diagnostics = FlowDiagnostics(self, registers, coils)
 
     @classmethod
     async def async_probe(
@@ -1086,7 +1088,12 @@ class Trovis557x:
     async def async_update(self) -> None:
         """Refresh all active subsystems in pooled Modbus reads."""
         before = self._operating_mode_state_snapshot()
-        await self._group.async_update()
+        if self.flow_diagnostics.readable_field_names:
+            self.flow_diagnostics.invalidate()
+            raw = await self._group.async_read_raw()
+            await self.flow_diagnostics.async_update(raw=raw)
+        else:
+            await self._group.async_update()
         after = self._operating_mode_state_snapshot()
 
         # Keep operating-mode transitions visible at INFO while the settling
